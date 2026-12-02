@@ -41,12 +41,38 @@ export default function Home() {
   }, [history])
 
   useEffect(() => {
-    const controller = new AbortController()
-    fetch('/api/health', { signal: controller.signal })
-      .then((response) => response.json())
-      .then((data) => setServiceStatus(data.audioTranslationConfigured ? 'ready' : 'unconfigured'))
-      .catch((error) => { if (error.name !== 'AbortError') setServiceStatus('offline') })
-    return () => controller.abort()
+    let disposed = false
+    let controller
+    const checkService = () => {
+      controller?.abort()
+      controller = new AbortController()
+      fetch('/api/health', { signal: controller.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error('Health check failed')
+          return response.json()
+        })
+        .then((data) => {
+          if (!disposed) setServiceStatus(data.audioTranslationConfigured ? 'ready' : 'unconfigured')
+        })
+        .catch((error) => {
+          if (!disposed && error.name !== 'AbortError') setServiceStatus('offline')
+        })
+    }
+    const checkWhenVisible = () => {
+      if (document.visibilityState === 'visible') checkService()
+    }
+
+    checkService()
+    const refreshTimer = window.setInterval(checkService, 15000)
+    window.addEventListener('focus', checkService)
+    document.addEventListener('visibilitychange', checkWhenVisible)
+    return () => {
+      disposed = true
+      controller?.abort()
+      window.clearInterval(refreshTimer)
+      window.removeEventListener('focus', checkService)
+      document.removeEventListener('visibilitychange', checkWhenVisible)
+    }
   }, [])
 
   const saveSession = useCallback((request) => {
