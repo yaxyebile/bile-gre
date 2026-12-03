@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "server": "node --watch server/index.js",
+    "server": "node --watch server/start.js",
     "dev:all": "concurrently -k \"npm:server\" \"npm:dev\"",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/start.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

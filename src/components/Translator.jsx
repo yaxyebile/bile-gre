@@ -107,7 +107,9 @@ export default function Translator({
 
       {!serviceConfigured && <div className="provider-notice audio-provider-notice" role="status">
         <span className="provider-notice-icon"><FileAudio2 size={16} /></span>
-        <p><strong>ElevenLabs audio translation is not configured.</strong> Add <code>ELEVENLABS_API_KEY</code> to the server-side <code>.env</code> file, then restart the server.</p>
+        <p><strong>ElevenLabs audio translation is not configured.</strong> {import.meta.env.PROD
+          ? <>Set <code>ELEVENLABS_API_KEY</code> in Netlify environment variables, then redeploy.</>
+          : <>Add <code>ELEVENLABS_API_KEY</code> to the server-side <code>.env</code> file, then restart the server.</>}</p>
       </div>}
     </section>
   )

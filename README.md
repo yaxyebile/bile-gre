@@ -17,14 +17,15 @@ npm run dev:all
 
 Vite serves the UI at `http://localhost:5173`; the Express API runs on port `3001`. Production: run `npm run build`, then `npm start`.
 
-## Deploy with Netlify and Render
+## Deploy on Netlify
 
-Netlify hosts the Vite frontend; the Express API must run as a separate Node web service. The included `render.yaml` defines that API service.
+The React frontend and Express API deploy together on Netlify. The API runs through Netlify Server, so the ElevenLabs key stays on the server and is not bundled into React.
 
-1. Deploy the repository's Blueprint on Render. Set `ELEVENLABS_API_KEY` in the Render service environment, using a key with the `dubbing_write` permission. Set `FRONTEND_ORIGINS` to the exact Netlify site origin, such as `https://your-site.netlify.app`. Add any custom domain origins as comma-separated values.
-2. In Netlify, set the build environment variable `VITE_API_BASE_URL` to the Render service origin, such as `https://somali-translate-api.onrender.com`, then redeploy the site.
+1. Enable Netlify Server for the site. It is currently in Early Access.
+2. Use Node.js 24 or newer for the Netlify build. The included `.nvmrc` selects Node 24.
+3. Add `ELEVENLABS_API_KEY` in the Netlify site's environment variables with the Functions scope, using an API key with `dubbing_write` permission. Redeploy after changing the variable.
 
-Keep `ELEVENLABS_API_KEY` on the API service only. `VITE_API_BASE_URL` is a public URL and is bundled into the frontend at build time.
+Do not use a `VITE_` prefix for the ElevenLabs key. Netlify Server receives the key through `process.env`.
 
 ## Audio translation
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiUrl } from '../lib/api.js'
 
 const MAX_RECORDING_SECONDS = 60
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024
@@ -156,7 +155,7 @@ export default function useAudioTranslation({ sourceLanguage, targetLanguage, on
     setStatus('processing')
     const query = new URLSearchParams({ sourceLanguage, targetLanguage })
     try {
-      const response = await fetch(apiUrl(`/api/audio-translation?${query}`), {
+      const response = await fetch(`/api/audio-translation?${query}`, {
         method: 'POST',
         headers: {
           'Content-Type': sourceAudio.type || 'audio/webm',
@@ -171,6 +170,11 @@ export default function useAudioTranslation({ sourceLanguage, targetLanguage, on
       }
       const translatedBlob = await response.blob()
       if (!translatedBlob.size) throw new Error('ElevenLabs returned an empty audio file.')
+      if (await translatedBlob.slice(0, 1).text() === '{') {
+        let message = 'ElevenLabs could not translate this audio. Please try again.'
+        try { message = JSON.parse(await translatedBlob.text()).error || message } catch { /* use generic message */ }
+        throw new Error(message)
+      }
       const url = URL.createObjectURL(translatedBlob)
       translatedUrlRef.current = url
       setTranslatedAudioUrl(url)

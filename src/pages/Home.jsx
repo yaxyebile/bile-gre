@@ -4,7 +4,6 @@ import Header from '../components/Header.jsx'
 import Translator from '../components/Translator.jsx'
 import TranslationHistory from '../components/TranslationHistory.jsx'
 import Footer from '../components/Footer.jsx'
-import { apiUrl } from '../lib/api.js'
 
 const HISTORY_KEY = 'somali-audio-history-v2'
 
@@ -47,7 +46,7 @@ export default function Home() {
     const checkService = () => {
       controller?.abort()
       controller = new AbortController()
-      fetch(apiUrl('/api/health'), { signal: controller.signal })
+      fetch('/api/health', { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error('Health check failed')
           return response.json()
@@ -135,10 +134,10 @@ export default function Home() {
                 : 'ElevenLabs audio translation is not configured'}</strong>
                 {serviceStatus === 'offline'
                   ? (import.meta.env.PROD
-                    ? ' Check VITE_API_BASE_URL and make sure the API service is running.'
+                    ? ' Make sure Netlify Server is enabled for this site, then redeploy.'
                     : ' Start the local API server to enable audio translation.')
                   : (import.meta.env.PROD
-                    ? " Set ELEVENLABS_API_KEY in the API service's environment, then restart that service."
+                    ? ' Set ELEVENLABS_API_KEY in the Netlify environment variables, then redeploy.'
                     : ' Add ELEVENLABS_API_KEY to the server .env file, then restart the server.')}
               </p>
             </div>

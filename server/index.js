@@ -1,12 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const app = express()
-const port = Number(process.env.PORT || 3001)
-const directory = path.dirname(fileURLToPath(import.meta.url))
-const distDirectory = path.resolve(directory, '../dist')
+export const app = express()
 const apiKey = process.env.ELEVENLABS_API_KEY?.trim()
 const validLanguages = new Set(['so', 'en'])
 const validSources = new Set(['so', 'en', 'auto'])
@@ -14,33 +9,19 @@ const maxAudioBytes = 25 * 1024 * 1024
 const scribeApi = 'https://api.elevenlabs.io/v1/speech-to-text'
 const dubbingProjectApi = 'https://api.elevenlabs.io/v1/dubbing/project'
 const scribeLanguageCode = (language) => language === 'so' ? 'som' : language
-const frontendOrigins = new Set((process.env.FRONTEND_ORIGINS || '')
-  .split(',')
-  .map((origin) => origin.trim().replace(/\/$/, ''))
-  .filter(Boolean))
 
 app.disable('x-powered-by')
 app.use(express.json({ limit: '32kb' }))
-app.use('/api', (request, response, next) => {
-  const origin = request.get('origin')
-  if (!origin) return request.method === 'OPTIONS' ? response.sendStatus(204) : next()
-
-  const isLocalDevelopmentOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)
-  if (!frontendOrigins.has(origin) && !isLocalDevelopmentOrigin) {
-    return response.status(403).json({ error: 'This website is not allowed to access the audio translation server.' })
-  }
-
-  response.set('Access-Control-Allow-Origin', origin)
-  response.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  response.set('Access-Control-Allow-Headers', 'Content-Type')
-  response.set('Vary', 'Origin')
-  if (request.method === 'OPTIONS') return response.sendStatus(204)
-  next()
-})
 
 app.get('/api/health', (_request, response) => {
   response.json({ ok: true, provider: 'ElevenLabs', audioTranslationConfigured: Boolean(apiKey) })
 })
+
+function sendTranslationError(response, status, message) {
+  const payload = { error: message }
+  if (response.headersSent) return response.end(JSON.stringify(payload))
+  return response.status(status).json(payload)
+}
 
 function apiErrorMessage(body, status, service) {
   let detail = ''
@@ -51,7 +32,7 @@ function apiErrorMessage(body, status, service) {
   } catch { /* retain the generic status message */ }
 
   if ((status === 401 || status === 403) && /missing the permission dubbing_write/i.test(detail)) {
-    return 'The configured ElevenLabs API key is missing the dubbing_write permission. In the ElevenLabs dashboard, open Developers → API Keys and enable Dubbing write access for this key. If you replace the key, update the server .env file and restart the server.'
+    return 'The configured ElevenLabs API key is missing the dubbing_write permission. In the ElevenLabs dashboard, open Developers → API Keys and enable Dubbing write access for this key. Then update ELEVENLABS_API_KEY in Netlify environment variables and redeploy, or update the server .env file and restart if running locally.'
   }
   if (status === 401 || status === 403) return `ElevenLabs rejected the API key or this workspace does not have access to ${service}.`
   if (status === 429) return 'ElevenLabs is busy or the workspace has reached its limit. Wait a moment and try again.'
@@ -99,7 +80,8 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
   const contentType = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
 
   if (!apiKey) {
-    response.status(503).json({ error: 'Add ELEVENLABS_API_KEY to the server .env file to enable audio translation.' })
+    const message = 'Set ELEVENLABS_API_KEY in Netlify environment variables and redeploy, or add it to the server .env file and restart if running locally.'
+    response.status(503).json({ error: message })
     return
   }
   if (!validSources.has(requestedSourceLanguage) || !validLanguages.has(targetLanguage) || requestedSourceLanguage === targetLanguage) {
@@ -114,6 +96,14 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
     response.status(400).json({ error: 'The audio recording is empty. Record or choose another clip.' })
     return
   }
+
+  // Netlify Server expects response headers within 20 seconds. Start the audio response
+  // before waiting on transcription and dubbing; later failures are returned as JSON.
+  response.status(200)
+    .set('Content-Type', 'audio/flac')
+    .set('Cache-Control', 'no-store')
+    .set('X-Audio-Translation-Provider', 'ElevenLabs')
+    .flushHeaders()
 
   const abortController = new AbortController()
   response.on('close', () => {
@@ -143,30 +133,27 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
       const body = await transcriptionResponse.text()
       const message = apiErrorMessage(body, transcriptionResponse.status, 'Speech-to-Text')
       console.error(`ElevenLabs Scribe failed (${requestedSourceLanguage}): ${message}`)
-      response.status(transcriptionResponse.status === 429 ? 429 : transcriptionResponse.status >= 500 ? 502 : transcriptionResponse.status)
-        .json({ error: message })
+      sendTranslationError(response, transcriptionResponse.status === 429 ? 429 : transcriptionResponse.status >= 500 ? 502 : transcriptionResponse.status, message)
       return
     }
 
     const transcription = await transcriptionResponse.json()
     if (!String(transcription.text || '').trim()) {
-      response.status(422).json({ error: 'ElevenLabs Scribe could not hear speech in this recording. Try a clearer or longer clip.' })
+      sendTranslationError(response, 422, 'ElevenLabs Scribe could not hear speech in this recording. Try a clearer or longer clip.')
       return
     }
 
     const detectedSourceLanguage = canonicalLanguage(transcription.language_code)
     if (!detectedSourceLanguage) {
-      response.status(422).json({ error: 'This app translates Somali and English audio only. Scribe detected another language.' })
+      sendTranslationError(response, 422, 'This app translates Somali and English audio only. Scribe detected another language.')
       return
     }
     if (requestedSourceLanguage !== 'auto' && detectedSourceLanguage !== requestedSourceLanguage) {
-      response.status(422).json({
-        error: `The selected source is ${requestedSourceLanguage === 'so' ? 'Somali' : 'English'}, but Scribe detected ${detectedSourceLanguage === 'so' ? 'Somali' : 'English'}. Change the spoken language and try again.`,
-      })
+      sendTranslationError(response, 422, `The selected source is ${requestedSourceLanguage === 'so' ? 'Somali' : 'English'}, but Scribe detected ${detectedSourceLanguage === 'so' ? 'Somali' : 'English'}. Change the spoken language and try again.`)
       return
     }
     if (detectedSourceLanguage === targetLanguage) {
-      response.status(400).json({ error: 'The recording and translated language are the same. Change the source or target language.' })
+      sendTranslationError(response, 400, 'The recording and translated language are the same. Change the source or target language.')
       return
     }
 
@@ -188,8 +175,7 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
       const body = await projectResponse.text()
       const message = apiErrorMessage(body, projectResponse.status, 'Dubbing v1')
       console.error(`ElevenLabs Dubbing v1 rejected request (${detectedSourceLanguage} -> ${targetLanguage}): ${message}`)
-      response.status(projectResponse.status === 429 ? 429 : projectResponse.status >= 500 ? 502 : projectResponse.status)
-        .json({ error: message })
+      sendTranslationError(response, projectResponse.status === 429 ? 429 : projectResponse.status >= 500 ? 502 : projectResponse.status, message)
       return
     }
 
@@ -223,7 +209,7 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
     }
 
     if (languageTarget?.status !== 'completed') {
-      response.status(504).json({ error: 'This audio is taking longer than expected. Please try again later.' })
+      sendTranslationError(response, 504, 'This audio is taking longer than expected. Please try again later.')
       return
     }
 
@@ -232,15 +218,11 @@ app.post('/api/audio-translation', express.raw({ type: () => true, limit: maxAud
     const audioResponse = await fetch(outputUrl, { signal: abortController.signal })
     if (!audioResponse.ok) throw new Error('ElevenLabs completed the dub, but the audio file could not be downloaded.')
 
-    const resultType = audioResponse.headers.get('content-type') || 'audio/flac'
-    response.set('Content-Type', resultType.toLowerCase().startsWith('audio/') ? resultType : 'audio/flac')
-    response.set('Cache-Control', 'no-store')
-    response.set('X-Audio-Translation-Provider', 'ElevenLabs')
-    response.send(Buffer.from(await audioResponse.arrayBuffer()))
+    response.end(Buffer.from(await audioResponse.arrayBuffer()))
   } catch (error) {
     if (abortController.signal.aborted) return
     console.error('Audio translation failed:', error.message)
-    response.status(502).json({ error: error.message || 'ElevenLabs could not translate this audio. Please try again.' })
+    sendTranslationError(response, 502, error.message || 'ElevenLabs could not translate this audio. Please try again.')
   }
 })
 
@@ -252,13 +234,4 @@ app.use((error, _request, response, next) => {
   }
   console.error('Audio request failed:', error.message)
   response.status(400).json({ error: 'Could not read the audio file. Try recording it again or choose another file.' })
-})
-
-app.use(express.static(distDirectory))
-app.get('*', (_request, response) => response.sendFile(path.join(distDirectory, 'index.html'), (error) => {
-  if (error) response.status(404).send('Build the frontend with npm run build first.')
-}))
-
-app.listen(port, () => {
-  console.log(`Somali Translate server listening on http://localhost:${port}`)
 })
