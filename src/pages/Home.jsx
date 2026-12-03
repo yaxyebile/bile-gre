@@ -4,6 +4,7 @@ import Header from '../components/Header.jsx'
 import Translator from '../components/Translator.jsx'
 import TranslationHistory from '../components/TranslationHistory.jsx'
 import Footer from '../components/Footer.jsx'
+import { apiUrl } from '../lib/api.js'
 
 const HISTORY_KEY = 'somali-audio-history-v2'
 
@@ -46,7 +47,7 @@ export default function Home() {
     const checkService = () => {
       controller?.abort()
       controller = new AbortController()
-      fetch('/api/health', { signal: controller.signal })
+      fetch(apiUrl('/api/health'), { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error('Health check failed')
           return response.json()
@@ -129,10 +130,16 @@ export default function Home() {
           {serviceStatus !== 'checking' && serviceStatus !== 'ready' && (
             <div className="provider-notice" role="status">
               <span className="provider-notice-icon"><Info size={17} /></span>
-              <p><strong>{serviceStatus === 'offline' ? 'Translation service is offline' : 'ElevenLabs audio translation is not configured'}</strong>
+              <p><strong>{serviceStatus === 'offline'
+                ? (import.meta.env.PROD ? 'Translation API is unreachable' : 'Translation service is offline')
+                : 'ElevenLabs audio translation is not configured'}</strong>
                 {serviceStatus === 'offline'
-                  ? ' Start the local API server to enable audio translation.'
-              : ' Add ELEVENLABS_API_KEY to the server .env file, then restart the server.'}
+                  ? (import.meta.env.PROD
+                    ? ' Check VITE_API_BASE_URL and make sure the API service is running.'
+                    : ' Start the local API server to enable audio translation.')
+                  : (import.meta.env.PROD
+                    ? " Set ELEVENLABS_API_KEY in the API service's environment, then restart that service."
+                    : ' Add ELEVENLABS_API_KEY to the server .env file, then restart the server.')}
               </p>
             </div>
           )}

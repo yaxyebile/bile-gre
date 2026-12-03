@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { apiUrl } from '../lib/api.js'
 
 const MAX_RECORDING_SECONDS = 60
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024
@@ -155,7 +156,7 @@ export default function useAudioTranslation({ sourceLanguage, targetLanguage, on
     setStatus('processing')
     const query = new URLSearchParams({ sourceLanguage, targetLanguage })
     try {
-      const response = await fetch(`/api/audio-translation?${query}`, {
+      const response = await fetch(apiUrl(`/api/audio-translation?${query}`), {
         method: 'POST',
         headers: {
           'Content-Type': sourceAudio.type || 'audio/webm',

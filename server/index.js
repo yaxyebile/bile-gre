@@ -14,9 +14,29 @@ const maxAudioBytes = 25 * 1024 * 1024
 const scribeApi = 'https://api.elevenlabs.io/v1/speech-to-text'
 const dubbingProjectApi = 'https://api.elevenlabs.io/v1/dubbing/project'
 const scribeLanguageCode = (language) => language === 'so' ? 'som' : language
+const frontendOrigins = new Set((process.env.FRONTEND_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean))
 
 app.disable('x-powered-by')
 app.use(express.json({ limit: '32kb' }))
+app.use('/api', (request, response, next) => {
+  const origin = request.get('origin')
+  if (!origin) return request.method === 'OPTIONS' ? response.sendStatus(204) : next()
+
+  const isLocalDevelopmentOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)
+  if (!frontendOrigins.has(origin) && !isLocalDevelopmentOrigin) {
+    return response.status(403).json({ error: 'This website is not allowed to access the audio translation server.' })
+  }
+
+  response.set('Access-Control-Allow-Origin', origin)
+  response.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  response.set('Access-Control-Allow-Headers', 'Content-Type')
+  response.set('Vary', 'Origin')
+  if (request.method === 'OPTIONS') return response.sendStatus(204)
+  next()
+})
 
 app.get('/api/health', (_request, response) => {
   response.json({ ok: true, provider: 'ElevenLabs', audioTranslationConfigured: Boolean(apiKey) })
