@@ -30,6 +30,9 @@ function apiErrorMessage(body, status, service) {
     if (typeof detail !== 'string') detail = JSON.stringify(detail)
   } catch { /* retain the generic status message */ }
 
+  if ((status === 401 || status === 403) && /missing the permission dubbing_write/i.test(detail)) {
+    return 'The configured ElevenLabs API key is missing the dubbing_write permission. In the ElevenLabs dashboard, open Developers → API Keys and enable Dubbing write access for this key. If you replace the key, update the server .env file and restart the server.'
+  }
   if (status === 401 || status === 403) return `ElevenLabs rejected the API key or this workspace does not have access to ${service}.`
   if (status === 429) return 'ElevenLabs is busy or the workspace has reached its limit. Wait a moment and try again.'
   return detail || `ElevenLabs could not process this audio with ${service} (HTTP ${status}).`
